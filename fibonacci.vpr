@@ -11,17 +11,59 @@
 // Runtime model
 // Notice that we can hold at most one permission
 // to *fields*, but this does not apply to *predicates*
-predicate time_credit() // represents one abstract unit of time
+//* 2) abstract predicate represents one abstract unit of time
+predicate time_credit() 
 
 // models spending an abstract unit of time 
-// needs to be called at the beginning of every method
-// and loop iteration
-method consume_time_credit() // 
-    requires acc(time_credit(), 1/1)
+// needs to be called at the beginning of every method and loop iteration
+//* 2) abstract method to model consuming a time credit
+method consume_time_credit() 
+    requires acc(time_credit(), 1/1) //** 2) precondition: permisssion access to  predicate instance with full permission (fractional permissions 1/1),
 // -----------------------------------------
 
 
+//** 1)math_fib is a pure, total *ghost function* defining the mathematical Fibonacci function
+function math_fib(n: Int): Int 
+  // using  specifications; ( functions with contracts)
+    requires 0 <= n
+    decreases n // ensures recursion of function is terminating 
+{
+    n <= 1 ? n : (math_fib(n - 1) + math_fib(n - 2)) // two recursive call 
+}
+//------------------------------------------------
+
+//** 2) time_fib(n) is a ghost function used to calculate the exact number of method invocations made by fib_recursive(n).
+//## TODO: 2+3) Runtime bound:
+// Each invocation of fib_recursive consumes one time credit by executing:consume_time_credit()
+// Therefore, the "1" in the recurrence represents the current method call.
+// For the base cases, no recursive calls are made, but the current call still consumes one time credit:
+//  T(0) = 1, and T(1) = 1 
+// recursive call: For n > 1, the current call makes two recursive calls:
+//     T(n) = 1 + T(n - 1) + T(n - 2)
+// Here:
+//   - 1       is the current call fib_recursive(n)
+//   - T(n - 1) is the runtime of fib_recursive(n - 1)
+//   - T(n - 2) is the runtime of fib_recursive(n - 2)
+// For example: T(2) = 1 + T(1) + T(0) = 1 + 1 + 1 = 3
+// Thus, fib_recursive(2) makes three method invocations in total.
+//
+// Since time_fib(n) satisfies exactly this recurrence, it is the exact
+// runtime and therefore the smallest possible upper bound.
+function time_fib(n:Int):Int 
+  // using  specifications; ( functions with contracts)
+    ensures result >= 1
+    ensures result == (n <= 1 ? 1 : 1 + (time_fib(n - 1) + time_fib(n - 2)))
+    decreases n // ensures recursion of function is terminating
+{  // For n <= 1, count the current invocation. It makes no recursive calls.
+   // For n > 1, count the current invocation and all invocations in both recursive branches.          
+   // This function is the tight (smallest) runtime upper bound in this time-credit model:
+   // it counts exactly how many fib_recursive calls happen.
+    n <= 1 ? 1 : 1 + (time_fib(n - 1) + time_fib(n - 2))
+}
 // -----------------------------------------
+
+
+
 // Task 1: Prove a runtime bound for the following recursive method
 // Your bound should be tight, i.e. use as few time credits
 // as possible. Furthermore, prove that it is not possible
@@ -29,24 +71,43 @@ method consume_time_credit() //
 // Do not modify the given production code. However, feel free to 
 // introduce additional functions, lemma methods or ghost code.
 // Furthermore, make sure that the functional contract remains intact.
-method fib_recursive(n: Int) returns (res: Int)
-    requires n >= 0
-    // TODO add time credits and functional specification
-{
-    consume_time_credit() // we must spend a credit for every call
 
-    if (n == 0) {
+
+
+
+ //a method that recursively computes the n-th Fibonacci number
+method fib_recursive(n: Int) returns (res: Int)
+  // add time credits and functional specification
+    requires n >= 0
+    // access permission to predicate instance to time_credit(),  
+     //time_fib(n) ghost function, time_fib(n))/1 is just to fit the fractional-permissions
+    //* 2) Smallest runtime upper bound is enforced here:
+    // fib_recursive requires exactly time_fib(n) credits (not more), and each call consumes one credit.
+    requires acc(time_credit(),(time_fib(n))/1)
+    //* The result equals the n-th Fibonacci number as defined by math_fib.
+    ensures res == math_fib(n) 
+      //TODO: 1) Functional correctness:
+    // We prove by induction on n.
+    // Base cases: fib_recursive(0) returns 0 = math_fib(0), and fib_recursive(1) returns 1 = math_fib(1).
+    // the recursive calls: For n > 1, return math_fib(n-1), and math_fib(n-2). Therefore:
+    // res = fib_recursive(n-1) + fib_recursive(n-2) = math_fib(n).
+
+{ //# 2)Every (non-ghost) method implementation must start with a call to consume_time_credit().
+  //# every (executable) method consumes at least one time credit.
+    consume_time_credit() // spend one time credit for this method call
+
+    if (n == 0) { // base case
         res := 0
-    } elseif (n == 1) {
+    } elseif (n == 1) { // base case
         res := 1
-    } else {
+    } else {// recursive case
         var sub1: Int
-        sub1 := fib_recursive(n - 1)
+        sub1 := fib_recursive(n - 1) // first recursive call
 
         var sub2: Int
-        sub2 := fib_recursive(n - 2)
+        sub2 := fib_recursive(n - 2)// second recursive call
 
         res := sub1 + sub2
     }
-}
+} // method implementation must statsify its contract 
 // -----------------------------------------
