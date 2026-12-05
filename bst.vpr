@@ -2,11 +2,12 @@
 // Runtime model
 // Notice that we can hold at most one permission
 // to *fields*, but this does not apply to *predicates*
-predicate time_credit() // represents one abstract unit of time
+
+// abstract predicate representing one abstract unit of time
+predicate time_credit() 
 
 // models spending an abstract unit of time 
-// needs to be called at the beginning of every method
-// and loop iteration
+// needs to be called at the beginning of every method and loop iteration
 method consume_time_credit() // 
     requires acc(time_credit(), 1/1)
 // -----------------------------------------
@@ -19,8 +20,8 @@ method consume_time_credit() //
 
 // a BST node
 field elem : Int // value stored in the node
-field left : Ref // left child
-field right : Ref // right child
+field left : Ref // left child field
+field right : Ref // right child field
 
 // Object for the whole BST, which just stores a 
 // pointer to the root node of the tree
@@ -30,13 +31,14 @@ field root: Ref
 
 // -----------------------------------------
 // Utility functions, which you may find useful
+// ghost functions for max that return the maximum of two integers
 function max(a : Int, b : Int) : Int 
     ensures result >= a && result >= b
     ensures result == a || result == b
 {
     a > b ? a : b
 }
-
+// ghost functions for min that return the minimum of two integers
 function min(a : Int, b : Int) : Int 
     ensures result <= a && result <= b
     ensures result == a || result == b
@@ -52,35 +54,268 @@ function min(a : Int, b : Int) : Int
 
 // The whole tree has just a reference to the root
 // The empty tree is represented by self.root == null
-predicate bst(self: Ref) // TODO
+// bst is User-defined predicates that specifying  self points to the root of a binary search tree.
+predicate bst(self: Ref) // TODO: Task 4.1)
+{
+    acc(self.root) &&
+     (self.root != null ==> bst_node(self.root))//bst_node: Predicate instances
+}
+
 
 // A single BST node. Apart from field permissions, the current value
 // must be greater than the largest value in the left subtree and
 // smaller than the smallest value in the right subtree.
-predicate bst_node(self: Ref) // TODO
+// bst_node is a User-defined predicates for a single BST node
+predicate bst_node(self: Ref) // TODO: Task 4.1)
+{
+     self != null &&
+    acc(self.elem) && acc(self.left) && acc(self.right) &&
+    (self.left != null ==> (bst_node(self.left) && self.elem > max_subTree(self.left) ) )&& // recursive predicate
+    (self.right != null ==> (bst_node(self.right) && self.elem < min_subTree(self.right))) // recursive predicate
+}
+
+function min_subTree(node: Ref): Int
+    requires bst_node(node)
+{
+    unfolding bst_node(node) in 
+        min(node.elem, 
+            min(node.left != null ? min_subTree(node.left) : node.elem,
+                node.right != null ? min_subTree(node.right) : node.elem))
+}
+
+function max_subTree(node: Ref): Int
+    requires bst_node(node)
+{
+    unfolding bst_node(node) in 
+        max(node.elem, 
+            max(node.left != null ? max_subTree(node.left) : node.elem,
+                node.right != null ? max_subTree(node.right) : node.elem))
+}
 // -----------------------------------------
 
 
 // -----------------------------------------
-// TASK 4.2 - 4.4: implement and verify this method
+// TODO: TASK 4.2 - 4.4: implement and verify this method
 method bst_insert(tree: Ref, val: Int)
-    requires bst(tree)
-    // TODO
+    requires bst(tree)// precondition: predicate instance 
+    // TODO: Task 4.3 (time credits):
+    // Insertion consumes at most h + 1 abstract time units, where h is the height of the input tree before insertion. the root to a leaf
+    //We model this budget as:
+    // (written in your file as two requires: 1/1 and height(tree)/1).
+    // • + 1/1 is one extra constant credit for the bst_insert method body itself, consume_time_credit() 
+    // • So, It spends 1 credit for itself, then height(tree)/1:  calls recursive helper on the root:  bst_insert_node. that it is been invoked in bst_insert
+
+    requires acc(time_credit(), max(height(tree), 0)/1 + 1/1)  
+    ensures bst(tree) // postcondition: predicate instance
+    //TODO: Task 4.4: set of values after insertion = old set ∪ {val}
+    ensures to_set(tree) == old(to_set((tree))) union Set(val)
+
+{//Every (non-ghost) method implementation must start with a call to consume_time_credit().
+//Hence, every (executable) method consumes at least one time credit.
+    consume_time_credit() // spend time credit for this method call
+// unfolding predicate instance bst(node) for its body (permissions + facts) to access (root field)
+     unfold bst(tree)
+    if (tree.root == null) {
+        var newnode: Ref
+        // allocation
+        newnode := new(*) // create a new object newnode with all fields *, Create permission to allocated field  (elem,left, aand right)
+        newnode.elem := val // set the element value of the new node
+        newnode.left := null // set the left child of the new node to null
+        newnode.right := null // set the right child of the new node to null
+        tree.root := newnode // set the root of the tree to the new node
+        fold bst_node(newnode) // fold a predicate body (the new node) for  a bst_node predicate instance
+    } else {
+        //## call the recursive helper method
+     bst_insert_node(tree.root, val) // call the lemma method to insert into the subtree rooted at tree.root
+    }
+    fold bst(tree) // fold the predicate body back the whole bst predicate instance
+}
+ // added TASK 4.2 lemma method: inserts a value into the subtree rooted at 'node'
+method bst_insert_node(node: Ref, val: Int)
+    requires bst_node(node) 
+    //TODO: Task 4.3: 
+    //height_node(node)/1:  time credit required based on the height of the node's subtree from the node to a leaf
+    // •Each recursive step spends 1 credit and descends one level.
+    requires acc(time_credit(), height_node(node)/1)
+    ensures bst_node(node) 
+    ensures max_subTree(node) == max(val, old(max_subTree(node)))
+    ensures min_subTree(node) == min(val, old(min_subTree(node)))
+    //TODO: Task 4.4: Set of values in this subtree after insertion = old set ∪ {val}
+    ensures to_set_node(node) == old(to_set_node(node)) union Set(val)
+
+    
+{
+    consume_time_credit() // spend time credit for this method call
+    unfold bst_node(node) // unfold predicate instance for its body (permissions + facts) to access (elem, left, and right fields)
+    if (val == node.elem) {// value equal to the current node's element
+        // do nothing, as it is a duplicate value
+        fold bst_node(node) // fold the predicate body back for the current node to predicate instance
+    } elseif (val < node.elem) { // value less than the current node's element
+        // insertion into the left subtree
+        if (node.left == null) {
+            var newnode: Ref
+            newnode := new(*) // create a new object newnode with all fields *, Create permission to allocated field  (elem,left, and right)              newnode.elem := val
+            newnode.elem := val // set the element value of the new node 
+            newnode.left := null 
+            newnode.right := null 
+            assert newnode.elem < node.elem 
+            node.left := newnode
+             fold bst_node(newnode)
+            assert node.left != null
+            fold bst_node(node)
+           
+        } else {
+            // ## recursive call
+            bst_insert_node(node.left, val) // recursive call for inserting into the left subtree, and value 'val' 
+            fold bst_node(node)
+        }
+    } elseif (val > node.elem) {
+        if (node.right == null) {
+            var newnode: Ref
+            newnode := new(*)
+            newnode.elem := val
+            newnode.left := null
+            newnode.right := null
+            assert newnode.elem > node.elem
+            node.right := newnode
+            fold bst_node(newnode)
+            assert node.right != null
+            fold bst_node(node)
+        } else { 
+            // ## recursive call
+            bst_insert_node(node.right, val) // recursive call for inserting into the right subtree, and value 'val' 
+            fold bst_node(node)
+        }
+    }
+}
+
 // -----------------------------------------
-
-
-
 // -----------------------------------------
+// TODO: define for TASK 4.3
 // Auxiliary definition of the height of a tree
+// Heap-dependent functions (Ghost function) computing the height of the tree, defined as the length of the longest path from the root to a leaf.
 function height(tree: Ref) : Int
-    requires bst(tree)
-    // TODO: define for TASK 4.3
+    requires bst(tree) // precondition: predicate instance
+    ensures result >= 0 // result mean return value, i.e., the height of the tree is non-negative 
+{  // Unfolding-expressions allow one to temporarily unfold a predicate during the evaluation of an expression
+//  getting a temporary access to the fields (root) of the tree while evaluating the expression.
+    unfolding bst(tree) in 
+   (tree.root == null ? 0 : height_node(tree.root)) // call to height_node
+}
+
+//  Heap-dependent functions (Ghost function) computing the height of a tree node, defined as the length of the longest path from the node to a leaf.
+ function height_node(node: Ref) : Int
+    requires bst_node(node) 
+    ensures result > 0
+    { 
+      unfolding bst_node(node) in 1+ max(
+        (node.left == null ? 0 : height_node(node.left)), // recursive calls
+        (node.right == null ? 0 : height_node(node.right)) // recursive calls
+      )
+    }
+    
 // -----------------------------------------
 
 // -----------------------------------------
-// Auxiliary function mapping every BST
-// to the set of values it stores.
+// TODO: define for TASK 4.4
+// Auxiliary function mapping every BST  to the set of values it stores.
+
+// Heap-dependent functions (Ghost function) computing the set of values stored in whole tree
 function to_set(tree: Ref): Set[Int]
-    // TODO: define for TASK 4.4
+    requires bst(tree) 
+{   // Unfolding-expressions allow one to temporarily unfold a predicate during the evaluation of an expression
+    //  getting a temporary access to the fields (root) of the tree while evaluating the expression
+    unfolding bst(tree) in
+        (tree.root == null ? Set() : to_set_node(tree.root)) // call to to_set_node
+}
+// Heap-dependent functions (Ghost function) computing the set of values stored in a BST node and its subtree.
+function to_set_node(node: Ref): Set[Int]
+    requires bst_node(node) 
+{ 
+    unfolding bst_node(node) in
+        (Set(node.elem)
+         union (node.left  == null ? Set() : to_set_node(node.left)) // recursive call
+         union (node.right == null ? Set() : to_set_node(node.right))) // recursive call
+}
 // -----------------------------------------
+
+
+method main()
+    requires acc(time_credit(), 1/1)
+{
+    consume_time_credit()
+
+    var tree: Ref
+    var n5: Ref
+    var n3: Ref
+    var n7: Ref
+    var n2: Ref
+    var n4: Ref
+    var n6: Ref
+    var n9: Ref
+
+    tree := new(*)
+    n5 := new(*)
+    n3 := new(*)
+    n7 := new(*)
+    n2 := new(*)
+    n4 := new(*)
+    n6 := new(*)
+    n9 := new(*)
+
+    n5.elem := 5
+    n3.elem := 3
+    n7.elem := 7
+    n2.elem := 2
+    n4.elem := 4
+    n6.elem := 6
+    n9.elem := 9
+
+    n2.left := null
+    n2.right := null
+    n4.left := null
+    n4.right := null
+    n6.left := null
+    n6.right := null
+    n9.left := null
+    n9.right := null
+
+    n3.left := n2
+    n3.right := n4
+    n7.left := n6
+    n7.right := n9
+    n5.left := n3
+    n5.right := n7
+    tree.root := n5
+    /**
+        5
+      /   \
+     3     7
+    / \   / \
+   2   4 6   9
+    */
+
+    fold bst_node(n2)
+    fold bst_node(n4)
+    fold bst_node(n6)
+    fold bst_node(n9)
+   // ordering  2 < 3 < 4
+    assert n3.elem > max_subTree(n2)
+    assert n3.elem < min_subTree(n4)
+    fold bst_node(n3)
+   // ordering  6 < 7 < 9
+    assert n7.elem > max_subTree(n6)
+    assert n7.elem < min_subTree(n9)
+    fold bst_node(n7)
+    // ordering  3 < 5 < 7
+    assert n5.elem > max_subTree(n3)
+    assert n5.elem < min_subTree(n7)
+    fold bst_node(n5)
+    fold bst(tree)
+
+    unfold bst(tree)
+    assert tree.root == n5
+    assert tree.root != null ==> bst_node(tree.root)
+    fold bst(tree)
+}
 

@@ -12,7 +12,7 @@ predicate time_credit()
 // needs to be called at the beginning of every method and loop iteration
 //* 2) abstract method to model consuming a time credit
 method consume_time_credit() // 
-    requires acc(time_credit(), 1/1) //**precondition: permisssion access to  predicate instance with full permission (fractional permissions 1/1),
+    requires acc(time_credit(), 1/1) //**precondition: permisssion access to  predicate instance with full permission ( 1/1),
 // -----------------------------------------
 
 
