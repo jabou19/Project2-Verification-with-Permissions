@@ -2,13 +2,14 @@
 // Runtime model
 // Notice that we can hold at most one permission
 // to *fields*, but this does not apply to *predicates*
-predicate time_credit() // represents one abstract unit of time
+// abstract predicate representing one abstract unit of time
+predicate time_credit() 
 
 // models spending an abstract unit of time 
-// needs to be called at the beginning of every method
-// and loop iteration
+// needs to be called at the beginning of every method and loop iteration
+// abstract method to model consuming a time credit
 method consume_time_credit() // 
-    requires acc(time_credit(), 1/1)
+    requires acc(time_credit(), 1/1) // precondition: predicate instance is available
 // -----------------------------------------
 
 
@@ -30,16 +31,17 @@ field entry: Int // the value of the array element
 // -----------------------------------------
 // Static arrays with field entry as in module 11
 domain StaticArray {
-    function loc(a: StaticArray, i: Int): Ref
-    function len(a: StaticArray): Int
-    function first(r: Ref): StaticArray
-    function second(r: Ref): Int
-
+    function loc(a: StaticArray, i: Int): Ref // returns a reference to the i-th element of the static array
+    function len(a: StaticArray): Int // returns the length of the static array
+    function first(r: Ref): StaticArray // returns the static array part of the reference
+    function second(r: Ref): Int // returns the index part of the reference
+    // Axioms for static array 
+    // axiom defining the behavior of function
     axiom injectivity {
         forall a: StaticArray, i: Int :: {loc(a, i)}
         first(loc(a, i)) == a && second(loc(a, i)) == i
     }
-
+    // axiom for length non-negativity of static arrays
     axiom length_nonneg {
         forall a: StaticArray :: len(a) >= 0
     }
@@ -72,40 +74,108 @@ define alloc(a, l) {
 
 
 // -----------------------------------------
-// TASK 3.1: Give a predicate modelling the data structure invariants and permissions
+//TODO: TASK 3.1: Give a predicate modelling the data structure invariants and permissions
 //         of dynamic arrays. You may also store other (ghost) information
 //         such as time credits needed for amortized analysis.
 //         Feel free to add acessor functions to simplify fold-unfold reasoning.
+
+//** dynamic array is is User-defined predicates arrays that are stored on the heap and whose capacity can be resized if necessary.
+// dyn_array invariants and permissions of dynamic arrays.
 predicate dyn_array(self: Ref)
+{  acc(self.array) && acc(self.capacity) && acc(self.length)
+    && staticArray(self.array)
+    && self.capacity > 0 //  invariants
+    && self.length >= 0  // invariants
+    && self.length <= self.capacity //  invariants
+    && len(self.array) == self.capacity//the length of the static array is the dynamic array's current capacity
+    // && self.length == |static_contents(self.array, self.length-1)|//this is more-so a proof that static_contents works
+}
 
 
-// Accessor functions for commonly needed fields
+//** Accessor functions for commonly needed fields, where arr_length is the length of the dynamic array
+// Heap-dependent functions (Ghost function)
 function arr_length(base: Ref): Int 
+    requires dyn_array(base)
+    ensures result >= 0
+{ // Unfolding-expressions allow one to temporarily unfold a predicate during the evaluation of an expression
+//  getting a temporary access to the field 'length' of the dynamic array while evaluating the expression.
+    unfolding dyn_array(base) in
+        base.length
+}
 
 // Feel free to also implement acessor or abstraction functions to simplify fold-unfold reasoning.
-// -----------------------------------------
-
-
-// -----------------------------------------
-// TASK 3.2: Implement a proven-correct method that creates a new dynamic array of length 0
-//         with the given capacity.
-//         You should at least prove that your method indeed creates a dynamic array of the 
-//         given capacity that satisfies all data structure invariants of dynamic arrays.
-// Remember to require sufficiently many time credits.
-method cons(_capacity: Int) returns (arr: Ref)
-    requires 0 < _capacity
+//**  Heap-dependent functions (Ghost function) where arr_capacity is the current capacity of the dynamic array
+function arr_capacity(base: Ref): Int 
+    requires dyn_array(base)
+    ensures result > 0
+    //ensures result == unfolding dyn_array(base) in base.capacity
 {
-    consume_time_credit() // every method call must consume a time credit
+    unfolding dyn_array(base) in base.capacity
 }
 // -----------------------------------------
 
 
 
 // -----------------------------------------
-// TASK 3.3: Define an abstraction function that maps a dynamic array to the 
+// TODO: TASK 3.2: Implement a proven-correct method that creates a new dynamic array of length 0
+//         with the given capacity.
+//         You should at least prove that your method indeed creates a dynamic array of the 
+//         given capacity that satisfies all data structure invariants of dynamic arrays.
+// Remember to require sufficiently many time credits.
+//** Constructs or creates a new dynamic array of length 0 with the given capacity **//
+method cons(_capacity: Int) returns (arr: Ref)
+    requires 0 < _capacity
+    //TODO: TODO: #### Require a time credit for the construction of the dynamic array
+    requires acc(time_credit(),1/1)
+    ensures dyn_array(arr)
+    ensures arr_capacity(arr) == _capacity
+    ensures arr_length(arr) == 0
+{
+    consume_time_credit() // spend the time credit for this method call
+    arr := new(length, capacity, array)// create a new object arr with fields , Create permission to allocated field (length, capacity, array)
+    arr.capacity := _capacity
+    arr.length := 0
+    alloc(arr.array, arr.capacity)
+    fold dyn_array(arr) // fold the predicate body to predicate instance for arr
+}
+// -----------------------------------------
+
+
+
+// -----------------------------------------
+//TODO: TASK 3.3: Define an abstraction function that maps a dynamic array to the 
 //         mathematical sequence of values stored in its elements.
 // For other tasks, you might have to prove additional properties about the abstraction.
+//** arr_contents is (heap-dependent abstraction (ghost) function)
+// that maps a dynamic array to the mathematical sequence of values stored in its elements
 function arr_contents(base: Ref): Seq[Int]
+    requires dyn_array(base)
+    ensures |result| == arr_length(base)
+    ensures forall n:Int :: n >= 0 && n < arr_length(base) ==> unfolding dyn_array(base) in lookup(base.array,n) == result[n]
+{
+    contents(base, arr_length(base)-1)
+}
+//** heap-dependent abstraction (ghost) function: this function recursively constructs the sequence of values stored in the dynamic array up to index n
+function contents(base:Ref, n:Int): Seq[Int]
+    requires dyn_array(base)
+    requires n >= -1
+    requires arr_length(base) > n
+    ensures |result| == n+1
+    ensures forall i:Int :: i >= 0 && i <= n ==> unfolding dyn_array(base) in lookup(base.array,i) == result[i]
+{
+    unfolding dyn_array(base) in (static_contents(base.array, n))
+}
+//  heap-dependent abstraction (ghost) function:
+//**  that recursively constructs the sequence of values stored in the static array up to index n
+function static_contents(s:StaticArray, n:Int): Seq[Int]
+    requires staticArray(s)
+    requires n >= -1
+    requires len(s) > n
+    ensures |result| == n+1
+    ensures forall i:Int :: i >= 0 && i <= n ==> lookup(s,i) == result[i]
+{
+    n < 0 ? Seq[Int]() : (static_contents(s, n-1) ++ Seq(lookup(s, n)))
+}
 // -----------------------------------------
 
 
@@ -118,12 +188,29 @@ function arr_contents(base: Ref): Seq[Int]
 //         For amortized analysis, we also want to save a time credit such that we can 
 //         grow the array later if necessary.
 //         You can add specifications and ghost code, but do not modify the production code
-method append_nogrow(arr: Ref, val: Int)
-{
-    consume_time_credit() 
 
+//* append_nogrow appends a value to the dynamic array without increasing its capacity
+method append_nogrow(arr: Ref, val: Int)
+  //TODO: TODO: Require a time credit for the append operation
+    requires acc(time_credit(),(1)/1)
+    requires dyn_array(arr) // ensure the array is a valid dynamic array
+    requires arr_length(arr) < arr_capacity(arr) // ensure there is space to append without growing
+    ensures arr == old(arr)//its the same array
+    ensures dyn_array(arr)//the structure is still valid
+    ensures arr_capacity(arr) == old(arr_capacity(arr))// the capacity has not changed
+    ensures arr_length(arr) == (old(arr_length(arr)) + 1)// the length has increased by exactly one
+   ensures arr_contents(arr) == old(arr_contents(arr)) ++ Seq(val)// the new array contents include the appended value
+{
+    consume_time_credit() // spend the time credit for this method call
+    unfold dyn_array(arr) // unfold predicate instance for its body
+    var oldLen: Int := arr.length
     update(arr.array, arr.length, val) // append value
-    arr.length := arr.length + 1 // we appended an element
+    assert arr.length < arr.capacity // ensure there is space for the new element
+    arr.length := arr.length + 1 // increment the length to reflect the appended element
+    assert arr.length == oldLen + 1 // assert that the length has increased by exactly one
+     assert arr.length <= arr.capacity // assert that the length does not exceed the capacity
+    fold dyn_array(arr)
+    
 }
 // -----------------------------------------
 
@@ -141,9 +228,21 @@ method append_nogrow(arr: Ref, val: Int)
 //         Hint: You may, of course, use additional time credits that have been stored
 //               in your dynamic array for later use.
 method grow(arr: Ref) returns (new_arr: Ref)
-{
-    consume_time_credit() // we must spend a credit for the call
+    requires dyn_array(arr)
+    requires acc(time_credit(),(1+arr_length(arr))/1)
+    ensures dyn_array(arr)
+    ensures dyn_array(new_arr)
+    ensures arr_length(arr) == arr_length(old(arr))
+    ensures arr_length(old(arr)) == arr_length(new_arr)
+    ensures contents(old(arr), arr_length(old(arr)) - 1) == contents(new_arr, arr_length(old(arr)) - 1)
+    ensures arr_length(new_arr) < arr_capacity(new_arr)
 
+{   var creditsLeft: Int := 1 + arr_length(arr)
+    consume_time_credit() // we must spend a credit for the call
+    creditsLeft := creditsLeft - 1
+    assert creditsLeft == arr_length(arr)
+    assert unfolding dyn_array(arr) in arr.capacity >= arr.length
+    assert arr_capacity(arr) >= arr_length(arr)
     // create a new dynamic array with twice the capacity
     new_arr := new(length, capacity, array)
     new_arr.capacity := 2 * arr.capacity
@@ -153,15 +252,22 @@ method grow(arr: Ref) returns (new_arr: Ref)
     // copy array elements iteratively; in each iteration, we use ghost credits to pay for the iteration
     // since we modify both the new array and ghost fields of the old array, we need a lot of invariants
     // to make sure all relevant properties are preserved
+    var numberElements:Int := arr_length(arr);
     var pos: Int := 0
     while (pos < arr_length(new_arr))
+     invariant 0 <= creditsLeft
+        invariant creditsLeft == numberElements - pos
+        invariant pos < numberElements ==> creditsLeft > 0
+        invariant acc(time_credit(), creditsLeft/1)
     {
+    var creditsBefore: Int := creditsLeft
         consume_time_credit() // we must spend a credit for every iteration
-
+        creditsLeft := creditsBefore - 1
         // copy one element 
         update(new_arr.array, pos, lookup(arr.array,pos))
         pos := pos + 1
     }
+    fold dyn_array(new_arr)
 }
 // -----------------------------------------
 
@@ -175,20 +281,35 @@ method grow(arr: Ref) returns (new_arr: Ref)
 //         Furthermore, prove memory safety, perservation of data structure invariants
 //         and that the method returns an array that correctly appends the value val. 
 method append(arr: Ref, val: Int) returns (new_arr: Ref)
+    requires dyn_array(arr)
+    requires arr_length(arr) < arr_capacity(arr)
+    //TODO: TODO: time credit requirement for amortized constant time append
+    requires acc(time_credit(),(1+(arr_length(arr)+1 == arr_capacity(arr) ? 1+arr_length(arr) : 1))/1)
+    ensures dyn_array(arr)
+    ensures dyn_array(new_arr)
+    ensures arr_capacity(arr) >= arr_capacity(old(arr))
+    ensures arr_length(arr) >= arr_length(old(arr))
+    ensures arr_contents(new_arr) ==arr_contents(old(arr))++Seq(val) 
 {
     consume_time_credit() // we must spend a time credit for the call
-
+    unfold dyn_array(arr)
     // do we have space left?
     if (arr.length + 1 == arr.capacity) {
+        fold dyn_array(arr)
         // no, we need to grow the array first
         new_arr := grow(arr)
+        unfold dyn_array(new_arr)
+        assert new_arr.length < new_arr.capacity
         // append element
         update(new_arr.array, new_arr.length, val)
         new_arr.length := new_arr.length + 1
+        assert new_arr.length <= new_arr.capacity
+        fold dyn_array(new_arr)
     } else {
+        fold dyn_array(arr)
         // yes, we can append without growing the array first
         new_arr := arr
         append_nogrow(new_arr, val)
-    }   
+    }
 }
 // -----------------------------------------
