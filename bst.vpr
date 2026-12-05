@@ -73,7 +73,7 @@ predicate bst_node(self: Ref) // TODO: Task 4.1)
     (self.left != null ==> (bst_node(self.left) && self.elem > max_subTree(self.left) ) )&& // recursive predicate
     (self.right != null ==> (bst_node(self.right) && self.elem < min_subTree(self.right))) // recursive predicate
 }
-
+// Heap-dependent functions (Ghost function)
 function min_subTree(node: Ref): Int
     requires bst_node(node)
 {
@@ -82,7 +82,7 @@ function min_subTree(node: Ref): Int
             min(node.left != null ? min_subTree(node.left) : node.elem,
                 node.right != null ? min_subTree(node.right) : node.elem))
 }
-
+// Heap-dependent functions (Ghost function)
 function max_subTree(node: Ref): Int
     requires bst_node(node)
 {
@@ -96,9 +96,10 @@ function max_subTree(node: Ref): Int
 
 // -----------------------------------------
 // TODO: TASK 4.2 - 4.4: implement and verify this method
+// bst_insert inserts a value into the binary search tree while maintaining the BST property
 method bst_insert(tree: Ref, val: Int)
     requires bst(tree)// precondition: predicate instance 
-    // TODO: Task 4.3 (time credits):
+    // TODO: #### Task 4.3 (time credits):
     // Insertion consumes at most h + 1 abstract time units, where h is the height of the input tree before insertion. the root to a leaf
     //We model this budget as:
     // (written in your file as two requires: 1/1 and height(tree)/1).
@@ -125,7 +126,7 @@ method bst_insert(tree: Ref, val: Int)
         tree.root := newnode // set the root of the tree to the new node
         fold bst_node(newnode) // fold a predicate body (the new node) for  a bst_node predicate instance
     } else {
-        //## call the recursive helper method
+        //####call the recursive helper method
      bst_insert_node(tree.root, val) // call the lemma method to insert into the subtree rooted at tree.root
     }
     fold bst(tree) // fold the predicate body back the whole bst predicate instance
@@ -133,7 +134,7 @@ method bst_insert(tree: Ref, val: Int)
  // added TASK 4.2 lemma method: inserts a value into the subtree rooted at 'node'
 method bst_insert_node(node: Ref, val: Int)
     requires bst_node(node) 
-    //TODO: Task 4.3: 
+    //TODO:#### Task 4.3: 
     //height_node(node)/1:  time credit required based on the height of the node's subtree from the node to a leaf
     // •Each recursive step spends 1 credit and descends one level.
     requires acc(time_credit(), height_node(node)/1)
