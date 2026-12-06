@@ -82,13 +82,15 @@ define alloc(a, l) {
 //** dynamic array is is User-defined predicates arrays that are stored on the heap and whose capacity can be resized if necessary.
 // dyn_array invariants and permissions of dynamic arrays.
 predicate dyn_array(self: Ref)
-{  acc(self.array) && acc(self.capacity) && acc(self.length)
+{
+    acc(self.array) && acc(self.capacity) && acc(self.length)
     && staticArray(self.array)
-    && self.capacity > 0 //  invariants
-    && self.length >= 0  // invariants
-    && self.length <= self.capacity //  invariants
-    && len(self.array) == self.capacity//the length of the static array is the dynamic array's current capacity
-    // && self.length == |static_contents(self.array, self.length-1)|//this is more-so a proof that static_contents works
+    && self.capacity > 0
+    && self.length >= 0
+    && self.length <= self.capacity
+    && len(self.array) == self.capacity
+    // TODO: TODO:
+    && acc(time_credit(), (2 * self.length - self.capacity + 1 > 0 ? 2 * self.length - self.capacity + 1 : 0)/1)
 }
 
 
@@ -112,6 +114,22 @@ function arr_capacity(base: Ref): Int
 {
     unfolding dyn_array(base) in base.capacity
 }
+
+function arr_array(base:Ref):StaticArray
+requires dyn_array(base)
+{
+unfolding dyn_array(base) in base.array
+}
+
+function get_value(base:Ref,index:Int): Int
+requires dyn_array(base)
+requires index >=0 
+requires index < arr_length(base)
+
+{
+unfolding dyn_array(base) in lookup(base.array,index)
+}
+
 // -----------------------------------------
 
 
@@ -192,7 +210,7 @@ function static_contents(s:StaticArray, n:Int): Seq[Int]
 //* append_nogrow appends a value to the dynamic array without increasing its capacity
 method append_nogrow(arr: Ref, val: Int)
   //TODO: TODO: Require a time credit for the append operation
-    requires acc(time_credit(),(1)/1)
+    requires acc(time_credit(),(3)/1)
     requires dyn_array(arr) // ensure the array is a valid dynamic array
     requires arr_length(arr) < arr_capacity(arr) // ensure there is space to append without growing
     ensures arr == old(arr)//its the same array
@@ -229,45 +247,51 @@ method append_nogrow(arr: Ref, val: Int)
 //               in your dynamic array for later use.
 method grow(arr: Ref) returns (new_arr: Ref)
     requires dyn_array(arr)
-    requires acc(time_credit(),(1+arr_length(arr))/1)
-    ensures dyn_array(arr)
+    requires arr_length(arr) + 1 == arr_capacity(arr)
+    // TODO: TODO:
+    requires acc(time_credit(), 1/1)
     ensures dyn_array(new_arr)
-    ensures arr_length(arr) == arr_length(old(arr))
-    ensures arr_length(old(arr)) == arr_length(new_arr)
-    ensures contents(old(arr), arr_length(old(arr)) - 1) == contents(new_arr, arr_length(old(arr)) - 1)
-    ensures arr_length(new_arr) < arr_capacity(new_arr)
-
-{   var creditsLeft: Int := 1 + arr_length(arr)
+    ensures arr_length(new_arr) == old(arr_length(arr))
+    ensures arr_capacity(new_arr) == old(arr_capacity(arr)) * 2
+    ensures arr_contents(new_arr) == old(arr_contents(arr))
+{
     consume_time_credit() // we must spend a credit for the call
-    creditsLeft := creditsLeft - 1
-    assert creditsLeft == arr_length(arr)
-    assert unfolding dyn_array(arr) in arr.capacity >= arr.length
-    assert arr_capacity(arr) >= arr_length(arr)
+    unfold dyn_array(arr)
+
     // create a new dynamic array with twice the capacity
     new_arr := new(length, capacity, array)
     new_arr.capacity := 2 * arr.capacity
     new_arr.length := arr.length
     alloc(new_arr.array, new_arr.capacity)
 
+    fold dyn_array(new_arr)
+
     // copy array elements iteratively; in each iteration, we use ghost credits to pay for the iteration
     // since we modify both the new array and ghost fields of the old array, we need a lot of invariants
     // to make sure all relevant properties are preserved
-    var numberElements:Int := arr_length(arr);
     var pos: Int := 0
     while (pos < arr_length(new_arr))
-     invariant 0 <= creditsLeft
-        invariant creditsLeft == numberElements - pos
-        invariant pos < numberElements ==> creditsLeft > 0
-        invariant acc(time_credit(), creditsLeft/1)
+        invariant dyn_array(new_arr)
+        // TODO: TODO:
+        invariant acc(arr.array, 1/2) && acc(arr.length, 1/2) && acc(arr.capacity, 1/2)
+        invariant staticArray(arr.array) && len(arr.array) == arr.capacity
+        invariant arr.length == old(arr_length(arr))
+        invariant arr.capacity == old(arr_capacity(arr))
+        invariant arr_length(new_arr) == arr.length
+        invariant arr_capacity(new_arr) == 2 * arr.capacity
+        invariant 0 <= pos && pos <= arr_length(new_arr)
+        invariant forall i: Int :: 0 <= i && i < pos ==> get_value(new_arr, i) == lookup(arr.array, i)
+        invariant forall i: Int :: 0 <= i && i < arr.length ==> lookup(arr.array, i) == old(arr_contents(arr))[i]
+        invariant acc(time_credit(), (arr_length(new_arr) - pos)/1)
     {
-    var creditsBefore: Int := creditsLeft
         consume_time_credit() // we must spend a credit for every iteration
-        creditsLeft := creditsBefore - 1
+
+        unfold dyn_array(new_arr)
         // copy one element 
-        update(new_arr.array, pos, lookup(arr.array,pos))
+        update(new_arr.array, pos, lookup(arr.array, pos))
         pos := pos + 1
+        fold dyn_array(new_arr)
     }
-    fold dyn_array(new_arr)
 }
 // -----------------------------------------
 
@@ -283,31 +307,27 @@ method grow(arr: Ref) returns (new_arr: Ref)
 method append(arr: Ref, val: Int) returns (new_arr: Ref)
     requires dyn_array(arr)
     requires arr_length(arr) < arr_capacity(arr)
-    //TODO: TODO: time credit requirement for amortized constant time append
-    requires acc(time_credit(),(1+(arr_length(arr)+1 == arr_capacity(arr) ? 1+arr_length(arr) : 1))/1)
-    ensures dyn_array(arr)
+    // TODO: TODO:
+    requires acc(time_credit(), 4/1)
     ensures dyn_array(new_arr)
-    ensures arr_capacity(arr) >= arr_capacity(old(arr))
-    ensures arr_length(arr) >= arr_length(old(arr))
-    ensures arr_contents(new_arr) ==arr_contents(old(arr))++Seq(val) 
+    ensures old(arr_length(arr)) + 1 == arr_length(new_arr)
+    ensures arr_contents(new_arr) == old(arr_contents(arr)) ++ Seq(val)
 {
     consume_time_credit() // we must spend a time credit for the call
     unfold dyn_array(arr)
     // do we have space left?
     if (arr.length + 1 == arr.capacity) {
-        fold dyn_array(arr)
         // no, we need to grow the array first
+        fold dyn_array(arr)
         new_arr := grow(arr)
         unfold dyn_array(new_arr)
-        assert new_arr.length < new_arr.capacity
         // append element
         update(new_arr.array, new_arr.length, val)
         new_arr.length := new_arr.length + 1
-        assert new_arr.length <= new_arr.capacity
         fold dyn_array(new_arr)
     } else {
-        fold dyn_array(arr)
         // yes, we can append without growing the array first
+        fold dyn_array(arr)
         new_arr := arr
         append_nogrow(new_arr, val)
     }
